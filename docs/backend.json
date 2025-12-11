@@ -1,0 +1,130 @@
+{
+  "entities": {
+    "FinancialCategory": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "FinancialCategory",
+      "type": "object",
+      "description": "Represents a category for financial transactions (e.g., Food, Transportation, Salary).",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique identifier for the Financial Category entity."
+        },
+        "name": {
+          "type": "string",
+          "description": "Name of the financial category."
+        },
+        "description": {
+          "type": "string",
+          "description": "A description of the financial category."
+        }
+      },
+      "required": [
+        "id",
+        "name"
+      ]
+    },
+    "FinancialTransaction": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "FinancialTransaction",
+      "type": "object",
+      "description": "Represents a single financial transaction (income or expense).",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique identifier for the Financial Transaction entity."
+        },
+        "amount": {
+          "type": "number",
+          "description": "The amount of the transaction. Positive for income, negative for expense."
+        },
+        "categoryId": {
+          "type": "string",
+          "description": "Reference to FinancialCategory. (Relationship: FinancialCategory 1:N FinancialTransaction)"
+        },
+        "description": {
+          "type": "string",
+          "description": "A description of the transaction."
+        },
+        "transactionDate": {
+          "type": "string",
+          "description": "The date of the transaction.",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "amount",
+        "categoryId",
+        "transactionDate"
+      ]
+    }
+  },
+  "auth": {
+    "providers": [
+      "password",
+      "anonymous"
+    ]
+  },
+  "firestore": {
+    "structure": [
+      {
+        "path": "/users/{userId}",
+        "definition": {
+          "entityName": "user",
+          "schema": {
+            "$ref": "#/backend/entities/user"
+          },
+          "description": "Root collection for user-specific data.  Authorization is based on `request.auth.uid == userId`.",
+          "params": [
+            {
+              "name": "userId",
+              "description": "The unique ID of the user."
+            }
+          ]
+        }
+      },
+      {
+        "path": "/users/{userId}/financialCategories/{financialCategoryId}",
+        "definition": {
+          "entityName": "FinancialCategory",
+          "schema": {
+            "$ref": "#/backend/entities/FinancialCategory"
+          },
+          "description": "Collection of financial categories owned by a specific user. Authorization is based on `request.auth.uid == userId`.",
+          "params": [
+            {
+              "name": "userId",
+              "description": "The unique ID of the user."
+            },
+            {
+              "name": "financialCategoryId",
+              "description": "The unique ID of the financial category."
+            }
+          ]
+        }
+      },
+      {
+        "path": "/users/{userId}/financialTransactions/{financialTransactionId}",
+        "definition": {
+          "entityName": "FinancialTransaction",
+          "schema": {
+            "$ref": "#/backend/entities/FinancialTransaction"
+          },
+          "description": "Collection of financial transactions owned by a specific user. Authorization is based on `request.auth.uid == userId`.",
+          "params": [
+            {
+              "name": "userId",
+              "description": "The unique ID of the user."
+            },
+            {
+              "name": "financialTransactionId",
+              "description": "The unique ID of the financial transaction."
+            }
+          ]
+        }
+      }
+    ],
+    "reasoning": "The Firestore data structure is designed to ensure secure and scalable financial transaction management for each user. It prioritizes authorization independence to enable robust security rules and atomic operations. User authentication is handled by Firebase Auth, supporting password and anonymous login. The structure facilitates CRUD operations on financial categories and transactions, providing a foundation for building the financial summary and reporting features.  Each collection follows a consistent naming convention. User-specific data is nested under `/users/{userId}`, ensuring clear ownership. Authorization independence is achieved by nesting financial categories and transactions under the user and not referencing other users. This eliminates the need for complex `get()` calls in security rules.\n\nQAPs are supported through:\n\n1.  **Path-Based Ownership:** Using `/users/{userId}` as the root for user data ensures that listing operations can be secured by checking `request.auth.uid == userId`.\n2.  **Structural Segregation:** By separating data into user-specific collections (`/users/{userId}/financialCategories` and `/users/{userId}/financialTransactions`), we ensure that all documents within a collection share the same security requirements (owned by the user).\n"
+  }
+}

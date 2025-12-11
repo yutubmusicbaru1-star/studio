@@ -1,0 +1,108 @@
+/**
+ * Core Philosophy: This ruleset enforces a strict user-ownership model. All data,
+ * including financial categories and transactions, is private and accessible only
+ * by the user who created it. There is no concept of public or shared data.
+ *
+ * Data Structure: All user-specific data is nested hierarchically under the
+ * `/users/{userId}` path. This structure naturally isolates each user's data,
+ * simplifying security rules and preventing accidental data leakage.
+ *
+ * Key Security Decisions:
+ * - User Enumeration: Listing the top-level `/users` collection is explicitly
+ *   disallowed to protect user privacy and prevent scraping of user IDs.
+ * - Default Deny: Access is denied by default. All permissions must be
+ *   explicitly granted.
+ * - Path-Based Security: Authorization is primarily based on matching the
+ *   authenticated user's UID (`request.auth.uid`) with the `userId` in the
+ *   document path. This is highly performant as it avoids extra database reads.
+ *
+ * Denormalization for Authorization: The data model is inherently designed for
+ * simple authorization. By nesting all user content, the ownership context (`userId`)
+ * is always present in the path, eliminating the need for `get()` calls to check
+ * permissions on related documents.
+ *
+ * Structural Segregation: User data is segregated into distinct subcollections
+ * (`financialCategories`, `financialTransactions`) under their own user document.
+ * This ensures that queries within a collection only ever operate on data owned
+ * by a single user, which is a secure and efficient pattern.
+ */
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Helper functions for concise and reusable logic
+
+    // Verifies that a user is authenticated.
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    // Checks if the requesting user is the owner of the document based on the path.
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    // For update/delete, checks ownership AND ensures the document already exists.
+    function isExistingOwner(userId) {
+      return isOwner(userId) && resource != null;
+    }
+
+    // On create, validates that the document's internal ID matches its path ID for data consistency.
+    function hasMatchingIdOnCreate(docId) {
+      return request.resource.data.id == docId;
+    }
+
+    // On update, ensures the document's internal ID is immutable, preventing relational corruption.
+    function isIdImmutable() {
+      return request.resource.data.id == resource.data.id;
+    }
+
+    /**
+     * @description Controls access to a user's root document. This rule is often
+     *              used to allow a user to create their own profile document after sign-up.
+     * @path /users/{userId}
+     * @allow A newly authenticated user can create their own document at `/users/alice` if their UID is 'alice'. (create)
+     * @deny A user cannot list all other users in the system, preventing user enumeration. (list)
+     * @principle Allows self-creation of a user's root document while preventing enumeration of all users.
+     */
+    match /users/{userId} {
+      allow get: if isOwner(userId);
+      allow list: if false;
+      allow create: if isOwner(userId);
+      allow update: if isExistingOwner(userId);
+      allow delete: if isExistingOwner(userId);
+    }
+
+    /**
+     * @description Manages a user's private list of financial categories. Only the
+     *              owner of the data tree can perform any action on these documents.
+     * @path /users/{userId}/financialCategories/{financialCategoryId}
+     * @allow The owner can create a new category in their own data tree (e.g., user 'alice' creating a doc at /users/alice/financialCategories/...). (create)
+     * @deny An authenticated user 'bob' cannot read categories belonging to user 'alice'. (get, list)
+     * @principle Enforces strict data ownership within a user's private data tree.
+     */
+    match /users/{userId}/financialCategories/{financialCategoryId} {
+      allow get: if isOwner(userId);
+      allow list: if isOwner(userId);
+      allow create: if isOwner(userId) && hasMatchingIdOnCreate(financialCategoryId);
+      allow update: if isExistingOwner(userId) && isIdImmutable();
+      allow delete: if isExistingOwner(userId);
+    }
+
+    /**
+     * @description Manages a user's private list of financial transactions. Only the
+     *              owner of the data tree can perform any action on these documents.
+     * @path /users/{userId}/financialTransactions/{financialTransactionId}
+     * @allow The owner can update a transaction they previously created (e.g., user 'alice' updating a doc at /users/alice/financialTransactions/...). (update)
+     * @deny An authenticated user 'bob' cannot delete a transaction belonging to user 'alice'. (delete)
+     * @principle Enforces strict data ownership within a user's private data tree.
+     */
+    match /users/{userId}/financialTransactions/{financialTransactionId} {
+      allow get: if isOwner(userId);
+      allow list: if isOwner(userId);
+      allow create: if isOwner(userId) && hasMatchingIdOnCreate(financialTransactionId);
+      allow update: if isExistingOwner(userId) && isIdImmutable();
+      allow delete: if isExistingOwner(userId);
+    }
+  }
+}
